@@ -14,7 +14,13 @@ import java.net.URL
 
 object UpdateManager {
     private const val REPO = "liondobai11-byte/LGalerie"
-    private const val CURRENT_VERSION = "1.0.0"
+    private fun getCurrentVersion(activity: Activity): String {
+        return try {
+            activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "1.0.1"
+        } catch (_: Exception) {
+            "1.0.1"
+        }
+    }
 
     private fun isTrustedGitHubUrl(rawUrl: String): Boolean {
         return try {
@@ -28,6 +34,7 @@ object UpdateManager {
     }
 
     fun checkForUpdates(activity: Activity, manual: Boolean = true) {
+        val currentVersion = getCurrentVersion(activity)
         Thread {
             var conn: HttpURLConnection? = null
             try {
@@ -66,17 +73,17 @@ object UpdateManager {
                 }
 
                 activity.runOnUiThread {
-                    if (tag.isNotBlank() && tag != CURRENT_VERSION && apkUrl != null) {
+                    if (tag.isNotBlank() && tag != currentVersion && apkUrl != null) {
                         AlertDialog.Builder(activity)
                             .setTitle("Update verfügbar: v$tag")
-                            .setMessage("Du nutzt aktuell v$CURRENT_VERSION. Möchtest du die neue Version von GitHub herunterladen und installieren?")
+                            .setMessage("Du nutzt aktuell v$currentVersion. Möchtest du die neue Version von GitHub herunterladen und installieren?")
                             .setPositiveButton("Aktualisieren") { _, _ ->
                                 downloadAndInstall(activity, apkUrl, "LGalerie-$tag.apk")
                             }
                             .setNegativeButton("Später", null)
                             .show()
                     } else if (manual) {
-                        Toast.makeText(activity, "LGalerie ist aktuell (v$CURRENT_VERSION)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, "LGalerie ist aktuell (v$currentVersion)", Toast.LENGTH_SHORT).show()
                     }
                 }
             } catch (e: Exception) {

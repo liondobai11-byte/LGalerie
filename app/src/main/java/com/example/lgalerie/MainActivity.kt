@@ -171,7 +171,24 @@ class MainActivity : AppCompatActivity() {
         }
 
         topBar.addView(titleBox)
+        val settingsBtn = TextView(this).apply {
+            text = "⚙"
+            setTextColor(Color.parseColor("#FACC15"))
+            textSize = 20f
+            setPadding(20, 12, 20, 12)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#161B26"))
+                cornerRadius = 24f
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 12, 0) }
+            setOnClickListener { showSettingsMenu() }
+        }
+
         topBar.addView(gridBtn)
+        topBar.addView(settingsBtn)
         topBar.addView(updateBtn)
 
         // Ordner-Filter-Leiste
@@ -637,6 +654,39 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+
+    private fun showSettingsMenu() {
+        val versionName = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.1"
+        } catch (_: Exception) {
+            "1.0.1"
+        }
+
+        val items = arrayOf(
+            "⟳ Nach Updates suchen (v$versionName)",
+            "🗑 Thumbnail-Cache leeren",
+            "🎨 Design: Dunkel / L-Gelb (#FACC15)",
+            "📁 Standard-Ordner (bald verfügbar)",
+            "🔒 App-Sperre (bald verfügbar)"
+        )
+
+        AlertDialog.Builder(this)
+            .setTitle("Einstellungen")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> UpdateManager.checkForUpdates(this, manual = true)
+                    1 -> {
+                        MediaAdapter.clearCache()
+                        Toast.makeText(this, "Thumbnail-Cache geleert", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> Toast.makeText(this, "L-Ökosystem Design aktiv", Toast.LENGTH_SHORT).show()
+                    else -> Toast.makeText(this, "Kommt in einem späteren Update!", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Schließen", null)
+            .show()
+    }
+
     private class MediaAdapter(
         private val items: List<MediaItem>,
         private val columns: Int = 3,
@@ -682,16 +732,36 @@ class MainActivity : AppCompatActivity() {
             return Holder(container, img, playBadge)
         }
 
+        companion object {
+            private val executor = java.util.concurrent.Executors.newFixedThreadPool(4)
+            private val maxMemoryKb = (Runtime.getRuntime().maxMemory() / 1024).toInt()
+            private val cacheSizeKb = (maxMemoryKb / 8).coerceAtLeast(4096)
+            private val thumbCache = object : android.util.LruCache<String, android.graphics.Bitmap>(cacheSizeKb) {
+                override fun sizeOf(key: String, bitmap: android.graphics.Bitmap): Int {
+                    return bitmap.byteCount / 1024
+                }
+            }
+            fun clearCache() {
+                thumbCache.evictAll()
+            }
+        }
+
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val item = items[position]
-            holder.img.tag = item.uri.toString()
-            holder.img.setImageDrawable(null)
+            val key = item.uri.toString()
+            holder.img.tag = key
             holder.playBadge.visibility = if (item.isVideo) View.VISIBLE else View.GONE
             holder.container.setOnClickListener { onClick(item) }
 
+            val cached = thumbCache.get(key)
+            if (cached != null) {
+                holder.img.setImageBitmap(cached)
+                return
+            }
+
+            holder.img.setImageDrawable(null)
             val ctx = holder.img.context
-            val expectedTag = item.uri.toString()
-            Thread {
+            executor.execute {
                 val bmp = try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         ctx.contentResolver.loadThumbnail(item.uri, android.util.Size(320, 320), null)
@@ -701,8 +771,11 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) {
                     null
                 }
+                if (bmp != null) {
+                    thumbCache.put(key, bmp)
+                }
                 holder.img.post {
-                    if (holder.img.tag == expectedTag) {
+                    if (holder.img.tag == key) {
                         if (bmp != null) {
                             holder.img.setImageBitmap(bmp)
                         } else {
@@ -710,7 +783,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-            }.start()
+            }
         }
 
         override fun getItemCount(): Int = items.size
