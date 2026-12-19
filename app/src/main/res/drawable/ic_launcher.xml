@@ -15,14 +15,14 @@
         android:fillColor="#222736"
         android:pathData="M24,18h60c3.3,0 6,2.7 6,6v60c0,3.3 -2.7,6 -6,6h-60c-3.3,0 -6,-2.7 -6,-6v-60c0,-3.3 2.7,-6 6,-6z" />
 
-    <!-- Akzent-Sonne -->
+    <!-- Gelbe Akzent-Sonne -->
     <path
-        android:fillColor="#3B82F6"
+        android:fillColor="#FACC15"
         android:pathData="M40,40m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
 
-    <!-- Berge (Galerie-Motiv) -->
+    <!-- Berge (Galerie-Motiv in warmem Gelb-Gold) -->
     <path
-        android:fillColor="#60A5FA"
+        android:fillColor="#FDE047"
         android:pathData="M24,78L44,54L56,68L68,50L84,78Z" />
 
     <!-- Kleiner Akzent-Rahmen unten -->

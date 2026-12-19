@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity() {
 
         val updateBtn = TextView(this).apply {
             text = "⟳"
-            setTextColor(Color.parseColor("#60A5FA"))
+            setTextColor(Color.parseColor("#FACC15"))
             textSize = 24f
             setTypeface(null, Typeface.BOLD)
             setPadding(24, 12, 24, 12)
@@ -230,7 +230,7 @@ class MainActivity : AppCompatActivity() {
 
         sortBtn = TextView(this).apply {
             text = "↕ Neueste"
-            setTextColor(Color.parseColor("#60A5FA"))
+            setTextColor(Color.parseColor("#FACC15"))
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setPadding(24, 18, 24, 18)
@@ -274,11 +274,11 @@ class MainActivity : AppCompatActivity() {
                 text = label
                 textSize = 13f
                 setTypeface(null, if (isActive) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(if (isActive) Color.WHITE else Color.parseColor("#CBD5E1"))
+                setTextColor(if (isActive) Color.parseColor("#0B0D12") else Color.parseColor("#CBD5E1"))
                 setPadding(34, 18, 34, 18)
                 background = GradientDrawable().apply {
                     setColor(
-                        if (isActive) Color.parseColor("#3B82F6")
+                        if (isActive) Color.parseColor("#FACC15")
                         else Color.parseColor("#222736")
                     )
                     cornerRadius = 40f
@@ -320,21 +320,49 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadMedia() {
-        allItems.clear()
+        Thread {
+            val loaded = mutableListOf<MediaItem>()
+            loaded.addAll(queryCollectionList(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, isVideo = false))
+            loaded.addAll(queryCollectionList(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, isVideo = true))
+            loaded.sortByDescending { it.dateAdded }
 
-        // Bilder laden
-        queryCollection(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            isVideo = false
-        )
-        // Videos laden
-        queryCollection(
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-            isVideo = true
-        )
+            runOnUiThread {
+                allItems.clear()
+                allItems.addAll(loaded)
+                applyFilter()
+            }
+        }.start()
+    }
 
-        allItems.sortByDescending { it.dateAdded }
-        applyFilter()
+    private fun queryCollectionList(collectionUri: Uri, isVideo: Boolean): List<MediaItem> {
+        val result = mutableListOf<MediaItem>()
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_ADDED
+        )
+        val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+
+        contentResolver.query(collectionUri, projection, null, null, sortOrder)?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+            val bucketCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+            val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                val name = cursor.getString(nameCol) ?: "Unbenannt"
+                val bucket = cursor.getString(bucketCol) ?: ""
+                val size = cursor.getLong(sizeCol)
+                val date = cursor.getLong(dateCol)
+                val uri = ContentUris.withAppendedId(collectionUri, id)
+                result.add(MediaItem(id, uri, name, bucket, size, isVideo, date))
+            }
+        }
+        return result
     }
 
     private fun queryCollection(collectionUri: Uri, isVideo: Boolean) {
@@ -553,7 +581,7 @@ class MainActivity : AppCompatActivity() {
         }
         actions.addView(favBtn)
 
-        actions.addView(makeActionBtn("Teilen", "#60A5FA") {
+        actions.addView(makeActionBtn("Teilen", "#FACC15") {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = if (item.isVideo) "video/*" else "image/*"
                 putExtra(Intent.EXTRA_STREAM, item.uri)
@@ -656,9 +684,33 @@ class MainActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val item = items[position]
-            holder.img.setImageURI(item.uri)
+            holder.img.tag = item.uri.toString()
+            holder.img.setImageDrawable(null)
             holder.playBadge.visibility = if (item.isVideo) View.VISIBLE else View.GONE
             holder.container.setOnClickListener { onClick(item) }
+
+            val ctx = holder.img.context
+            val expectedTag = item.uri.toString()
+            Thread {
+                val bmp = try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ctx.contentResolver.loadThumbnail(item.uri, android.util.Size(320, 320), null)
+                    } else {
+                        null
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                holder.img.post {
+                    if (holder.img.tag == expectedTag) {
+                        if (bmp != null) {
+                            holder.img.setImageBitmap(bmp)
+                        } else {
+                            holder.img.setImageURI(item.uri)
+                        }
+                    }
+                }
+            }.start()
         }
 
         override fun getItemCount(): Int = items.size

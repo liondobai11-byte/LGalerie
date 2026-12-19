@@ -16,11 +16,23 @@ object UpdateManager {
     private const val REPO = "liondobai11-byte/LGalerie"
     private const val CURRENT_VERSION = "1.0.0"
 
+    private fun isTrustedGitHubUrl(rawUrl: String): Boolean {
+        return try {
+            val u = URL(rawUrl)
+            val host = u.host.lowercase()
+            u.protocol.equals("https", ignoreCase = true) &&
+                (host == "github.com" || host == "api.github.com" || host.endsWith(".githubusercontent.com"))
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun checkForUpdates(activity: Activity, manual: Boolean = true) {
         Thread {
+            var conn: HttpURLConnection? = null
             try {
                 val url = URL("https://api.github.com/repos/$REPO/releases/latest")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
+                conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     setRequestProperty("Accept", "application/vnd.github+json")
                     connectTimeout = 8000
@@ -36,7 +48,7 @@ object UpdateManager {
                     return@Thread
                 }
 
-                val json = JSONObject(conn.inputStream.bufferedReader().readText())
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                 val tag = json.optString("tag_name", "").removePrefix("v")
                 val assets = json.optJSONArray("assets")
                 var apkUrl: String? = null
@@ -44,8 +56,10 @@ object UpdateManager {
                 if (assets != null) {
                     for (i in 0 until assets.length()) {
                         val asset = assets.getJSONObject(i)
-                        if (asset.optString("name").endsWith(".apk")) {
-                            apkUrl = asset.optString("browser_download_url")
+                        val name = asset.optString("name")
+                        val candidate = asset.optString("browser_download_url")
+                        if (name.endsWith(".apk") && isTrustedGitHubUrl(candidate)) {
+                            apkUrl = candidate
                             break
                         }
                     }
@@ -55,7 +69,7 @@ object UpdateManager {
                     if (tag.isNotBlank() && tag != CURRENT_VERSION && apkUrl != null) {
                         AlertDialog.Builder(activity)
                             .setTitle("Update verfügbar: v$tag")
-                            .setMessage("Du nutzt aktuell v$CURRENT_VERSION. Möchtest du die neue Version herunterladen und installieren?")
+                            .setMessage("Du nutzt aktuell v$CURRENT_VERSION. Möchtest du die neue Version von GitHub herunterladen und installieren?")
                             .setPositiveButton("Aktualisieren") { _, _ ->
                                 downloadAndInstall(activity, apkUrl, "LGalerie-$tag.apk")
                             }
@@ -71,17 +85,28 @@ object UpdateManager {
                         Toast.makeText(activity, "Update-Check fehlgeschlagen: ${e.message}", Toast.LENGTH_SHORT).show()
                     }
                 }
+            } finally {
+                conn?.disconnect()
             }
         }.start()
     }
 
     private fun downloadAndInstall(activity: Activity, apkUrl: String, fileName: String) {
+        if (!isTrustedGitHubUrl(apkUrl)) {
+            Toast.makeText(activity, "Unsichere Update-Quelle blockiert!", Toast.LENGTH_LONG).show()
+            return
+        }
         Toast.makeText(activity, "Update wird heruntergeladen...", Toast.LENGTH_SHORT).show()
         Thread {
+            var conn: HttpURLConnection? = null
             try {
+                val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                 val dir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: activity.cacheDir
-                val file = File(dir, fileName)
-                val conn = URL(apkUrl).openConnection() as HttpURLConnection
+                val file = File(dir, safeName)
+                conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 20000
+                }
                 conn.inputStream.use { input ->
                     file.outputStream().use { output ->
                         input.copyTo(output)
@@ -103,6 +128,8 @@ object UpdateManager {
                 activity.runOnUiThread {
                     Toast.makeText(activity, "Download-Fehler: ${e.message}", Toast.LENGTH_LONG).show()
                 }
+            } finally {
+                conn?.disconnect()
             }
         }.start()
     }
